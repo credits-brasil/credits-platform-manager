@@ -115,6 +115,7 @@ function ReportViewer({ order }: { order: ReportOrder }) {
 /**
  * Full-screen modal with the consultation report exactly as the operator saw it: the
  * credits-platform result page, embedded read-only (it never calls the consultation API).
+ * For a failed order it shows the error screen the operator saw instead.
  */
 export function ConsultationReportDialog({
   order,
@@ -125,6 +126,8 @@ export function ConsultationReportDialog({
   description?: string;
   onClose: () => void;
 }) {
+  const isFailed = order?.status === "FAILED";
+
   return (
     <DialogPrimitive.Root open={Boolean(order)} onOpenChange={(open) => !open && onClose()}>
       <DialogPortal>
@@ -135,14 +138,17 @@ export function ConsultationReportDialog({
           <div className="flex items-center justify-between gap-4 border-b border-slate-200 bg-slate-50 px-5 py-3">
             <div className="min-w-0">
               <DialogPrimitive.Title className="text-lg font-semibold text-slate-900">
-                Relatório da consulta
+                {isFailed ? "Erro da consulta" : "Relatório da consulta"}
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="truncate text-sm text-slate-600">
-                {description ?? "Relatório gerado a partir dos dados salvos da consulta."}
+                {description ??
+                  (isFailed
+                    ? "Tela de erro exibida ao operador quando a consulta falhou."
+                    : "Relatório gerado a partir dos dados salvos da consulta.")}
               </DialogPrimitive.Description>
             </div>
             <DialogPrimitive.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Fechar relatório">
+              <Button variant="ghost" size="icon" aria-label={isFailed ? "Fechar erro da consulta" : "Fechar relatório"}>
                 <X size={18} />
               </Button>
             </DialogPrimitive.Close>
