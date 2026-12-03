@@ -179,7 +179,28 @@ function getOrderExportRows(order: Order): string[][] {
   return [[...productCells, "", ""], ...inputRows];
 }
 
-type OrdersFilters = { search: string; status: "ALL" | OrderStatus; companyFilter: string };
+type OrdersFilters = {
+  search: string;
+  status: "ALL" | OrderStatus;
+  companyFilter: string;
+  /** Datas no formato yyyy-mm-dd (valor do input type="date"). */
+  startDate: string;
+  endDate: string;
+};
+
+/**
+ * Monta o início/fim do dia escolhido como ISO com o fuso do navegador
+ * (ex.: 2026-12-01T23:59:59.999-03:00), mantendo o dia escolhido na URL.
+ */
+function toDayBoundaryIso(day: string, boundary: "start" | "end") {
+  const time = boundary === "start" ? "T00:00:00.000" : "T23:59:59.999";
+  const offsetMinutes = -new Date(`${day}${time}`).getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMinutes);
+  const hours = String(Math.floor(abs / 60)).padStart(2, "0");
+  const minutes = String(abs % 60).padStart(2, "0");
+  return `${day}${time}${sign}${hours}:${minutes}`;
+}
 type OrdersResponse = { orders: Order[]; pagination: { total: number; totalPages: number } };
 
 async function fetchOrdersPage(page: number, pageSize: number, filters: OrdersFilters): Promise<OrdersResponse> {
@@ -187,6 +208,8 @@ async function fetchOrdersPage(page: number, pageSize: number, filters: OrdersFi
   if (filters.search.trim()) params.set("search", filters.search.trim());
   if (filters.status !== "ALL") params.set("status", filters.status);
   if (filters.companyFilter !== "ALL") params.set("companyId", filters.companyFilter);
+  if (filters.startDate) params.set("startDate", toDayBoundaryIso(filters.startDate, "start"));
+  if (filters.endDate) params.set("endDate", toDayBoundaryIso(filters.endDate, "end"));
 
   const requestOrders = (accessToken: string) => fetch(`${API_URL}/api/orders?${params}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -232,6 +255,8 @@ export default function OrdersPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"ALL" | OrderStatus>("ALL");
   const [companyFilter, setCompanyFilter] = useState("ALL");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [inputModalOrder, setInputModalOrder] = useState<Order | null>(null);
@@ -244,9 +269,11 @@ export default function OrdersPage() {
     queryFn: () => listCompanies(),
   });
 
+  const filters: OrdersFilters = { search, status, companyFilter, startDate, endDate };
+
   const query = useQuery({
-    queryKey: ["orders", page, search, status, companyFilter],
-    queryFn: () => fetchOrdersPage(page, 20, { search, status, companyFilter }),
+    queryKey: ["orders", page, search, status, companyFilter, startDate, endDate],
+    queryFn: () => fetchOrdersPage(page, 20, filters),
   });
 
   const data = query.data;
@@ -259,7 +286,7 @@ export default function OrdersPage() {
   const handleExport = async () => {
     setIsExporting(true);
     try {
-      const allOrders = await fetchAllOrders({ search, status, companyFilter });
+      const allOrders = await fetchAllOrders(filters);
       const timestamp = new Date().toISOString().slice(0, 16).replace("T", "_").replace(":", "-");
       await exportOrdersToXlsx({
         sheetName: "Consultas",
@@ -322,6 +349,24 @@ export default function OrdersPage() {
                 ))}
               </SelectContent>
             </Select>
+            <Input
+              type="date"
+              aria-label="Data inicial"
+              title="Data inicial"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(event) => { setStartDate(event.target.value); setPage(1); }}
+              className="w-full sm:w-40"
+            />
+            <Input
+              type="date"
+              aria-label="Data final"
+              title="Data final"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(event) => { setEndDate(event.target.value); setPage(1); }}
+              className="w-full sm:w-40"
+            />
             <Button
               onClick={handleExport}
               disabled={isExporting || !data?.pagination.total}
