@@ -8,6 +8,7 @@ import {
   FileCode2,
   FileSpreadsheet,
   FileText,
+  FileWarning,
   ListChecks,
   Loader2,
   Search,
@@ -42,7 +43,7 @@ import {
 } from "@/components/ui/drawer";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConsultationReportDialog } from "@/components/ConsultationReportDialog";
-import { hasReportData } from "@/lib/consultationViewer";
+import { hasErrorScreen, hasReportData } from "@/lib/consultationViewer";
 import { refreshAdminSession } from "@/lib/auth";
 import { listCompanies } from "@/lib/company";
 import { exportOrdersToXlsx, type OrderExportInput } from "@/lib/ordersExport";
@@ -441,6 +442,13 @@ export default function OrdersPage() {
                             <OrderActionButton
                               label="Ver relatório"
                               icon={<FileText size={16} />}
+                              onClick={() => setReportOrder(order)}
+                            />
+                          ) : null}
+                          {hasErrorScreen(order) ? (
+                            <OrderActionButton
+                              label="Ver tela de erro"
+                              icon={<FileWarning size={16} />}
                               onClick={() => setReportOrder(order)}
                             />
                           ) : null}
