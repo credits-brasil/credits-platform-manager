@@ -7,6 +7,7 @@ import Layout from "@/components/layout/Layout";
 import HomePage from "@/pages/Home";
 import LoginPage from "@/pages/Login";
 import CompaniesPage from "@/pages/Companies";
+import ProductsPage from "@/pages/Products";
 import UsersPage from "@/pages/Users";
 import AdminsPage from "@/pages/Admins";
 import NotFound from "@/pages/not-found";
@@ -78,6 +79,7 @@ function Router({
         <Route path="/" component={HomeRedirect} />
         <Route path="/home" component={HomePage} />
         <Route path="/configuracoes/empresas" component={CompaniesPage} />
+        <Route path="/configuracoes/produtos" component={ProductsPage} />
         <Route path="/configuracoes/users" component={UsersPage} />
         <Route path="/configuracoes/admins" component={AdminsPage} />
         <Route path="/operacoes/list" component={OrdersPage} />
