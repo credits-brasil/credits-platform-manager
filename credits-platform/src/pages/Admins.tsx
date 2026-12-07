@@ -419,7 +419,7 @@ export default function AdminsPage() {
 
             {!editingUser && (
               <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                A senha padrão para esse admin será gerada automaticamente: 1234567890
+                Uma senha temporária será gerada automaticamente e enviada para o e-mail do admin.
               </div>
             )}
 
