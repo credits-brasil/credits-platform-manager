@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Pencil, Plus, Search, ShieldCheck, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
   TableBody,
@@ -43,13 +44,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { listCompanies } from "@/lib/company";
+import { listCompanies, type CompanyEnabledInputs } from "@/lib/company";
+import { listProducts, type TypeDocument } from "@/lib/product";
 import { formatCpf } from "@/utils/formatCPF";
 import { formatCnpj } from "@/utils/formatCNPJ";
 import { formatPhone } from "@/utils/formatPhone";
 import { validateCPF } from "@/utils/validateCPF";
 
 const API_URL = import.meta.env.VITE_API_URL;
+const DOC_TYPES: TypeDocument[] = ["CPF", "CNPJ"];
 
 type OperatorRole = "ADMIN" | "OPERATOR";
 type OperatorCompanyStatus = "ACTIVE" | "INACTIVE" | "DELETED";
@@ -68,6 +71,8 @@ type CompanyOperator = {
   operatorId: string;
   role: OperatorRole;
   status: OperatorCompanyStatus;
+  products?: string[];
+  enabledInputs?: CompanyEnabledInputs;
   createdAt: string;
   updatedAt: string;
   operator: {
@@ -104,6 +109,8 @@ type UserListItem = {
     id: string;
     role: OperatorRole;
     status: OperatorCompanyStatus;
+    products?: string[];
+    enabledInputs?: CompanyEnabledInputs;
     createdAt: string;
     updatedAt: string;
     company: {
@@ -123,6 +130,8 @@ type OperatorFormState = {
   phone: string;
   role: OperatorRole;
 };
+
+type OperatorPayload = Record<string, string | string[] | CompanyEnabledInputs>;
 
 const generateRandomUserCode = () => String(Math.floor(10000000 + Math.random() * 90000000));
 
@@ -202,6 +211,8 @@ function flattenUserCompanies(users: UserListItem[]): CompanyOperator[] {
       operatorId: user.id,
       role: normalizeOperatorRole(companyLink.role),
       status: companyLink.status ?? "ACTIVE",
+      products: companyLink.products ?? [],
+      enabledInputs: companyLink.enabledInputs ?? {},
       createdAt: companyLink.createdAt ?? "",
       updatedAt: companyLink.updatedAt ?? "",
       operator: {
@@ -220,7 +231,7 @@ function flattenUserCompanies(users: UserListItem[]): CompanyOperator[] {
   });
 }
 
-async function createCompanyOperator(companyId: string, payload: Record<string, string>) {
+async function createCompanyOperator(companyId: string, payload: OperatorPayload) {
   const response = await fetch(`${API_URL}/api/company/${companyId}/users`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -236,7 +247,7 @@ async function createCompanyOperator(companyId: string, payload: Record<string, 
   return data.companyUser;
 }
 
-async function updateCompanyOperator(companyId: string, id: string, payload: Record<string, string>) {
+async function updateCompanyOperator(companyId: string, id: string, payload: OperatorPayload) {
   const response = await fetch(`${API_URL}/api/company/${companyId}/users/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -373,6 +384,11 @@ export default function UsersPage() {
   const [companyFilter, setCompanyFilter] = useState<string>("ALL");
   const [selectedCompanyIds, setSelectedCompanyIds] = useState<string[]>([]);
   const [formState, setFormState] = useState<OperatorFormState>(EMPTY_FORM_STATE);
+  // Produtos marcados para o usuário. Cada empresa recebe só os que ela mesma libera.
+  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
+  // Insumos escolhidos por produto; produto sem chave = todos os que as empresas habilitam.
+  const [selectedInputs, setSelectedInputs] = useState<CompanyEnabledInputs>({});
+  const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
 
   useEffect(() => {
     const storedCompany = localStorage.getItem("credits-platform-selected-company");
@@ -479,9 +495,79 @@ export default function UsersPage() {
     queryFn: () => listCompanies(),
   });
 
+  const { data: allProducts = [] } = useQuery({
+    queryKey: ["products"],
+    queryFn: listProducts,
+  });
+
+  const companyProductsById = useMemo(
+    () => new Map(companyOptions.map((company) => [company.id, company.products ?? []])),
+    [companyOptions],
+  );
+  // Produtos liberados em pelo menos uma das empresas selecionadas.
+  const availableProducts = allProducts.filter((product) =>
+    selectedCompanyIds.some((companyId) => companyProductsById.get(companyId)?.includes(product.code)),
+  );
+  const productsForCompany = (companyId: string) =>
+    selectedProducts.filter((code) => companyProductsById.get(companyId)?.includes(code));
+
+  const companyEnabledInputsById = useMemo(
+    () => new Map(companyOptions.map((company) => [company.id, company.enabledInputs ?? {}])),
+    [companyOptions],
+  );
+
+  // Insumos habilitados no produto (tela de Produtos) e em pelo menos uma das empresas selecionadas.
+  const offeredUserInputs = (productCode: string, docType: TypeDocument) => {
+    const productInputs =
+      allProducts
+        .find((product) => product.code === productCode)
+        ?.inputs[docType]?.filter((input) => input.enabled) ?? [];
+    return productInputs.filter((input) =>
+      selectedCompanyIds.some((companyId) => {
+        if (!companyProductsById.get(companyId)?.includes(productCode)) return false;
+        const enabledForProduct = companyEnabledInputsById.get(companyId)?.[productCode];
+        // Empresa sem lista para o produto: o backend considera todos habilitados.
+        return !enabledForProduct || Boolean(enabledForProduct[docType]?.includes(input.code));
+      }),
+    );
+  };
+
+  const isUserInputEnabled = (productCode: string, docType: TypeDocument, inputCode: string) => {
+    const enabledForProduct = selectedInputs[productCode];
+    return !enabledForProduct || Boolean(enabledForProduct[docType]?.includes(inputCode));
+  };
+
+  const toggleUserInput = (
+    productCode: string,
+    docType: TypeDocument,
+    inputCode: string,
+    enabled: boolean,
+  ) =>
+    setSelectedInputs((prev) => {
+      const enabledForProduct =
+        prev[productCode] ??
+        (Object.fromEntries(
+          DOC_TYPES.map((type) => [type, offeredUserInputs(productCode, type).map((input) => input.code)]),
+        ) as Partial<Record<TypeDocument, string[]>>);
+      const current = enabledForProduct[docType] ?? [];
+      const next = enabled
+        ? [...current.filter((code) => code !== inputCode), inputCode]
+        : current.filter((code) => code !== inputCode);
+      return { ...prev, [productCode]: { ...enabledForProduct, [docType]: next } };
+    });
+
+  // Só vão os produtos com escolha explícita; o backend completa os demais com os insumos da empresa
+  // e descarta o que a empresa não habilita.
+  const inputsForCompany = (companyId: string): CompanyEnabledInputs =>
+    Object.fromEntries(
+      productsForCompany(companyId)
+        .filter((code) => selectedInputs[code])
+        .map((code) => [code, selectedInputs[code]]),
+    );
+
   const createMutation = useMutation({
-    mutationFn: ({ companyIds, payload }: { companyIds: string[]; payload: Record<string, string> }) =>
-      Promise.all(companyIds.map((companyId) => createCompanyOperator(companyId, payload))),
+    mutationFn: (requests: Array<{ companyId: string; payload: OperatorPayload }>) =>
+      Promise.all(requests.map(({ companyId, payload }) => createCompanyOperator(companyId, payload))),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["all-users"] });
       toast({ title: "Operador criado com sucesso." });
@@ -495,7 +581,7 @@ export default function UsersPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ companyId, id, payload }: { companyId: string; id: string; payload: Record<string, string> }) =>
+    mutationFn: ({ companyId, id, payload }: { companyId: string; id: string; payload: OperatorPayload }) =>
       updateCompanyOperator(companyId, id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["all-users"] });
@@ -590,6 +676,9 @@ export default function UsersPage() {
     setEditingOperator(null);
     setFormState({ ...EMPTY_FORM_STATE });
     setSelectedCompanyIds(selectedCompany ? [selectedCompany.id] : []);
+    setSelectedProducts(allProducts.map((product) => product.code));
+    setSelectedInputs({});
+    setExpandedProduct(null);
     setIsDrawerOpen(true);
   };
 
@@ -601,6 +690,9 @@ export default function UsersPage() {
 
     setEditingOperator(operator);
     setSelectedCompanyIds([operator.companyId]);
+    setSelectedProducts(operator.products ?? []);
+    setSelectedInputs(operator.enabledInputs ?? {});
+    setExpandedProduct(null);
     setFormState({
       user: operator.operator.user ?? "",
       name: operator.operator.name,
@@ -644,7 +736,20 @@ export default function UsersPage() {
       return;
     }
 
-    const payload: Record<string, string> = {
+    const companyWithoutProducts = selectedCompanyIds.find(
+      (companyId) => productsForCompany(companyId).length === 0,
+    );
+    if (companyWithoutProducts) {
+      const companyName =
+        companyOptions.find((company) => company.id === companyWithoutProducts)?.name ?? "a empresa";
+      toast({
+        title: `Marque ao menos um produto liberado para ${companyName}.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const payload: OperatorPayload = {
       name: formState.name.trim(),
       cpf: cleanCpf,
       phone: formState.phone.trim(),
@@ -661,12 +766,25 @@ export default function UsersPage() {
       updateMutation.mutate({
         companyId: editingOperator.companyId,
         id: editingOperator.id,
-        payload,
+        payload: {
+          ...payload,
+          products: productsForCompany(editingOperator.companyId),
+          enabledInputs: inputsForCompany(editingOperator.companyId),
+        },
       });
       return;
     }
 
-    createMutation.mutate({ companyIds: selectedCompanyIds, payload });
+    createMutation.mutate(
+      selectedCompanyIds.map((companyId) => ({
+        companyId,
+        payload: {
+          ...payload,
+          products: productsForCompany(companyId),
+          enabledInputs: inputsForCompany(companyId),
+        },
+      })),
+    );
   };
 
   return (
@@ -831,7 +949,7 @@ export default function UsersPage() {
             <DrawerTitle>{editingOperator ? "Editar usuário" : "Novo usuário"}</DrawerTitle>
           </DrawerHeader>
 
-          <form onSubmit={submitForm} className="w-full space-y-4 px-4 pb-4">
+          <form onSubmit={submitForm} className="min-h-0 w-full flex-1 space-y-4 overflow-y-auto px-4 pb-4">
             <div className="w-full space-y-2">
               <Label htmlFor="operator-user">Usuário</Label>
               <div className="flex w-full min-w-0 items-center gap-2">
@@ -939,7 +1057,110 @@ export default function UsersPage() {
               )}
             </div>
 
-            <DrawerFooter className="flex-row justify-end gap-2 p-0 pt-2">
+            <div className="space-y-2">
+              <Label>Produtos liberados para o usuário</Label>
+              {availableProducts.length === 0 ? (
+                <p className="text-sm text-gray-500">
+                  {selectedCompanyIds.length === 0
+                    ? "Selecione uma empresa para escolher os produtos."
+                    : "A empresa selecionada não tem produtos liberados."}
+                </p>
+              ) : (
+                <>
+                  <div className="divide-y rounded-md border">
+                    {availableProducts.map((product) => {
+                      const checkboxId = `user-product-${product.code}`;
+                      const checked = selectedProducts.includes(product.code);
+                      const isExpanded = checked && expandedProduct === product.code;
+                      const docTypes = DOC_TYPES.filter(
+                        (docType) => offeredUserInputs(product.code, docType).length > 0,
+                      );
+                      const offeredCount = docTypes.reduce(
+                        (total, docType) => total + offeredUserInputs(product.code, docType).length,
+                        0,
+                      );
+                      const enabledCount = docTypes.reduce(
+                        (total, docType) =>
+                          total +
+                          offeredUserInputs(product.code, docType).filter((input) =>
+                            isUserInputEnabled(product.code, docType, input.code),
+                          ).length,
+                        0,
+                      );
+
+                      return (
+                        <div key={product.code} className="px-3 py-2">
+                          <div className="flex items-center gap-2">
+                            <Checkbox
+                              id={checkboxId}
+                              checked={checked}
+                              onCheckedChange={(value) =>
+                                setSelectedProducts((prev) =>
+                                  value === true
+                                    ? [...prev.filter((code) => code !== product.code), product.code]
+                                    : prev.filter((code) => code !== product.code),
+                                )
+                              }
+                            />
+                            <Label htmlFor={checkboxId} className="flex-1 cursor-pointer font-normal">
+                              {product.name}
+                              {!product.active && <span className="ml-1 text-xs text-gray-400">(inativo)</span>}
+                            </Label>
+                            {checked && offeredCount > 0 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 gap-1 px-2 text-xs"
+                                aria-expanded={isExpanded}
+                                onClick={() => setExpandedProduct(isExpanded ? null : product.code)}
+                              >
+                                Insumos {enabledCount}/{offeredCount}
+                                {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                              </Button>
+                            )}
+                          </div>
+
+                          {isExpanded && (
+                            <div className="mt-2 space-y-3 rounded-md bg-muted/40 p-3">
+                              {docTypes.map((docType) => (
+                                <div key={docType} className="space-y-1.5">
+                                  <p className="text-xs font-semibold text-gray-600">{docType}</p>
+                                  {offeredUserInputs(product.code, docType).map((input) => {
+                                    const inputId = `user-input-${product.code}-${docType}-${input.code}`;
+                                    return (
+                                      <div key={input.code} className="flex items-center gap-2">
+                                        <Checkbox
+                                          id={inputId}
+                                          checked={isUserInputEnabled(product.code, docType, input.code)}
+                                          onCheckedChange={(value) =>
+                                            toggleUserInput(product.code, docType, input.code, value === true)
+                                          }
+                                        />
+                                        <Label htmlFor={inputId} className="cursor-pointer text-sm font-normal">
+                                          {input.label}
+                                        </Label>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {selectedCompanyIds.length > 1 && (
+                    <p className="text-xs text-gray-500">
+                      Em cada empresa o usuário recebe só os produtos e insumos marcados que ela libera.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <DrawerFooter className="sticky bottom-0 flex-row justify-end gap-2 border-t bg-background p-0 py-3">
               <Button type="button" variant="outline" onClick={() => setIsDrawerOpen(false)}>
                 Cancelar
               </Button>

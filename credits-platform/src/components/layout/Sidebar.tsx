@@ -7,6 +7,7 @@ import {
   FileSearch,
   ChevronRight as ChevronRightSm,
   FileText,
+  Package,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -44,6 +45,11 @@ const menuItems: MenuItem[] = [
         label: "Empresas",
         path: "/configuracoes/empresas",
         icon: Building2,
+      },
+      {
+        label: "Produtos",
+        path: "/configuracoes/produtos",
+        icon: Package,
       },
       {
         label: "Usuários",
