@@ -8,6 +8,7 @@ import {
   FileCode2,
   FileSpreadsheet,
   FileText,
+  FileWarning,
   ListChecks,
   Loader2,
   Search,
@@ -42,7 +43,7 @@ import {
 } from "@/components/ui/drawer";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConsultationReportDialog } from "@/components/ConsultationReportDialog";
-import { hasReportData } from "@/lib/consultationViewer";
+import { hasErrorScreen, hasReportData } from "@/lib/consultationViewer";
 import { refreshAdminSession } from "@/lib/auth";
 import { listCompanies } from "@/lib/company";
 import { exportOrdersToXlsx, type OrderExportInput } from "@/lib/ordersExport";
@@ -315,10 +316,10 @@ export default function OrdersPage() {
       </div>
 
       <Card>
-        <CardHeader className="gap-4 md:flex-row md:items-center md:justify-between">
+        <CardHeader className="gap-4 space-y-0">
           <CardTitle className="text-base">Histórico de consultas</CardTitle>
-          <div className="flex w-full flex-col gap-2 sm:flex-row md:w-auto">
-            <div className="relative min-w-0 sm:w-72">
+          <div className="flex w-full flex-wrap items-center gap-2 xl:flex-nowrap">
+            <div className="relative min-w-0 flex-[3_1_16rem]">
               <Search size={16} className="absolute left-3 top-2.5 text-slate-400" />
               <Input
                 value={search}
@@ -328,7 +329,7 @@ export default function OrdersPage() {
               />
             </div>
             <Select value={status} onValueChange={(value: "ALL" | OrderStatus) => { setStatus(value); setPage(1); }}>
-              <SelectTrigger className="w-full sm:w-40"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="flex-[1_0_9rem]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Todos os status</SelectItem>
                 <SelectItem value="PROCESS">Processando</SelectItem>
@@ -337,7 +338,7 @@ export default function OrdersPage() {
               </SelectContent>
             </Select>
             <Select value={companyFilter} onValueChange={(value) => { setCompanyFilter(value); setPage(1); }}>
-              <SelectTrigger className="w-full sm:w-64">
+              <SelectTrigger className="min-w-0 flex-[2_1_12rem]">
                 <SelectValue placeholder="Todas as empresas" />
               </SelectTrigger>
               <SelectContent>
@@ -356,7 +357,7 @@ export default function OrdersPage() {
               value={startDate}
               max={endDate || undefined}
               onChange={(event) => { setStartDate(event.target.value); setPage(1); }}
-              className="w-full sm:w-40"
+              className="flex-[1_0_8.5rem]"
             />
             <Input
               type="date"
@@ -365,15 +366,17 @@ export default function OrdersPage() {
               value={endDate}
               min={startDate || undefined}
               onChange={(event) => { setEndDate(event.target.value); setPage(1); }}
-              className="w-full sm:w-40"
+              className="flex-[1_0_8.5rem]"
             />
             <Button
               onClick={handleExport}
               disabled={isExporting || !data?.pagination.total}
-              className="gap-2 border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
+              aria-label={isExporting ? "Exportando..." : "Exportar XLS"}
+              title={isExporting ? "Exportando..." : "Exportar XLS"}
+              className="shrink-0 gap-2 border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
             >
               {isExporting ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
-              {isExporting ? "Exportando..." : "Exportar XLS"}
+              <span className="xl:hidden 2xl:inline">{isExporting ? "Exportando..." : "Exportar XLS"}</span>
             </Button>
           </div>
         </CardHeader>
@@ -441,6 +444,13 @@ export default function OrdersPage() {
                             <OrderActionButton
                               label="Ver relatório"
                               icon={<FileText size={16} />}
+                              onClick={() => setReportOrder(order)}
+                            />
+                          ) : null}
+                          {hasErrorScreen(order) ? (
+                            <OrderActionButton
+                              label="Ver tela de erro"
+                              icon={<FileWarning size={16} />}
                               onClick={() => setReportOrder(order)}
                             />
                           ) : null}

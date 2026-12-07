@@ -6,7 +6,8 @@
  *
  * 1. viewer → manager  `credits:viewer-ready`          the viewer is listening
  * 2. manager → viewer  `credits:consultation-snapshot` the order to render (payload below)
- * 3. viewer → manager  `credits:viewer-rendered`       the report is on screen
+ * 3. viewer → manager  `credits:viewer-rendered`       the report (or, for a failed order,
+ *                                                      the error screen) is on screen
  *    viewer → manager  `credits:viewer-error`          the payload could not be rendered
  *
  * The client app only accepts messages from origins listed in its `VITE_MANAGER_ORIGINS`.
@@ -32,6 +33,10 @@ export interface ConsultationViewerPayload {
   result: unknown;
   /** Checked by the viewer when `result` holds no report data. */
   json?: unknown;
+  /** A failed order makes the viewer show the error screen the operator saw. */
+  status: "SUCCESS" | "FAILED";
+  /** The message shown on that error screen. */
+  error?: string | null;
 }
 
 /** The order fields the report needs (a subset of the Orders page `Order`). */
@@ -45,6 +50,7 @@ export interface ReportOrder {
   inputDetails?: Array<{ code: string }>;
   result?: unknown | null;
   json?: unknown | null;
+  error?: string | null;
 }
 
 /**
@@ -53,6 +59,11 @@ export interface ReportOrder {
  */
 export function hasReportData(order: ReportOrder): boolean {
   return order.status === "SUCCESS" && (order.result != null || order.json != null);
+}
+
+/** Failed orders: the viewer shows the error screen the operator saw, with the order's `error`. */
+export function hasErrorScreen(order: ReportOrder): boolean {
+  return order.status === "FAILED";
 }
 
 export function buildViewerPayload(order: ReportOrder): ConsultationViewerPayload {
@@ -68,6 +79,8 @@ export function buildViewerPayload(order: ReportOrder): ConsultationViewerPayloa
     consultedAt: order.createdAt,
     result: order.result,
     json: order.json,
+    status: order.status === "FAILED" ? "FAILED" : "SUCCESS",
+    error: order.error ?? null,
   };
 }
 
