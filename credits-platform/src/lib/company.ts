@@ -1,5 +1,17 @@
 export type CompanyStatus = "ACTIVE" | "INACTIVE" | "DELETED";
 
+/** Insumos habilitados para a empresa, por produto e tipo de documento: { "325": { "CPF": ["78"] } }. */
+export type CompanyEnabledInputs = Record<string, Partial<Record<"CPF" | "CNPJ", string[]>>>;
+
+/** Degustação de um produto: período (datas AAAA-MM-DD, inclusivas) e máximo de consultas nele. */
+export interface ProductTrial {
+  startsAt: string;
+  endsAt: string;
+  maxConsultations: number;
+}
+
+export type CompanyProductTrials = Record<string, ProductTrial>;
+
 export interface Company {
   id: string;
   cnpj: string;
@@ -8,6 +20,9 @@ export interface Company {
   operator_SPC_password: string | null;
   limit_consults_daily: number;
   limit_consults_monthly: number;
+  products: string[];
+  enabledInputs?: CompanyEnabledInputs;
+  productTrials?: CompanyProductTrials;
   status: CompanyStatus;
   createdAt: string;
   updatedAt: string;
@@ -20,6 +35,9 @@ export interface CompanyCreatePayload {
   operator_SPC_password?: string;
   limit_consults_daily?: number;
   limit_consults_monthly?: number;
+  products: string[];
+  enabledInputs?: CompanyEnabledInputs;
+  productTrials?: CompanyProductTrials;
 }
 
 export type CompanyUpdatePayload = Partial<CompanyCreatePayload> & {
