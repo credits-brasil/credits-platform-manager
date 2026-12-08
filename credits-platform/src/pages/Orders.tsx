@@ -47,6 +47,8 @@ import { hasErrorScreen, hasReportData } from "@/lib/consultationViewer";
 import { refreshAdminSession } from "@/lib/auth";
 import { listCompanies } from "@/lib/company";
 import { exportOrdersToXlsx, type OrderExportInput } from "@/lib/ordersExport";
+import { listProducts } from "@/lib/product";
+import { splitProductName, type ProductRef } from "@/utils";
 import { useToast } from "@/hooks/use-toast";
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -145,39 +147,49 @@ function getOrderInputs(order: Order): OrderExportInput[] {
   }));
 }
 
-/**
- * Colunas da tabela principal; o mesmo array alimenta o cabeçalho e a exportação.
- */
-const ORDER_COLUMNS: { header: string; exportValue: (order: Order) => string }[] = [
-  { header: "CNPJ", exportValue: (order) => formatDocument(order.company_document, "CNPJ") },
-  { header: "Razão Social", exportValue: (order) => order.company_name },
-  { header: "Documento consultado", exportValue: (order) => formatDocument(order.document, order.typeDocument) },
-  { header: "Usuário", exportValue: (order) => order.user_name },
-  { header: "Data", exportValue: (order) => formatDate(order.createdAt) },
-  { header: "Tipo", exportValue: () => "Produto" },
-  { header: "Produto", exportValue: (order) => order.product_name },
-  { header: "Protocolo", exportValue: (order) => order.protocol || "-" },
-  { header: "Origem", exportValue: (order) => order.origin || "-" },
-  { header: "Status", exportValue: (order) => statusLabels[order.status] },
-  { header: "Erro", exportValue: (order) => (order.status === "FAILED" ? order.error || "Erro desconhecido." : "-") },
+/** Cabeçalhos da tabela da tela; as células são escritas à mão no JSX, na mesma ordem. */
+const ORDER_COLUMNS = [
+  "CNPJ",
+  "Razão Social",
+  "Documento consultado",
+  "Usuário",
+  "Data",
+  "Tipo",
+  "Produto",
+  "Protocolo",
+  "Origem",
+  "Status",
+  "Erro",
 ];
 
-const INPUT_EXPORT_HEADERS = ["Código Insumo", "Insumo"];
+type ExportRowContext = { order: Order; product: ProductRef; input: OrderExportInput | null };
 
 /**
- * Achata a consulta para a planilha: uma linha "Produto" (colunas de insumo vazias)
- * seguida de uma cópia dela por insumo, com Tipo = "Insumo" e os dados do insumo.
- * Assim dá para filtrar/somar no Excel por Tipo, Produto, Insumo etc.
+ * Colunas da planilha. Cada consulta vira uma linha "Produto" (insumo vazio)
+ * seguida de uma cópia por insumo, com Tipo = "Insumo Opcional" e os dados do insumo,
+ * para filtrar/somar no Excel por Tipo, Produto, Insumo etc.
  */
-function getOrderExportRows(order: Order): string[][] {
-  const productCells = ORDER_COLUMNS.map((column) => column.exportValue(order));
-  const typeIndex = ORDER_COLUMNS.findIndex((column) => column.header === "Tipo");
-  const inputRows = getOrderInputs(order).map((input) => {
-    const cells = [...productCells, input.code, input.label];
-    if (typeIndex >= 0) cells[typeIndex] = "Insumo";
-    return cells;
-  });
-  return [[...productCells, "", ""], ...inputRows];
+const EXPORT_COLUMNS: { header: string; value: (row: ExportRowContext) => string }[] = [
+  { header: "CNPJ", value: ({ order }) => formatDocument(order.company_document, "CNPJ") },
+  { header: "Razão Social", value: ({ order }) => order.company_name },
+  { header: "Documento consultado", value: ({ order }) => formatDocument(order.document, order.typeDocument) },
+  { header: "Usuário", value: ({ order }) => order.user_name },
+  { header: "Data", value: ({ order }) => formatDate(order.createdAt) },
+  { header: "Tipo", value: ({ input }) => (input ? "Insumo Opcional" : "Produto") },
+  { header: "Código Produto", value: ({ product }) => product.code || "-" },
+  { header: "Produto", value: ({ product }) => product.name || "-" },
+  { header: "Código Insumo Opcional", value: ({ input }) => input?.code ?? "" },
+  { header: "Insumo Opcional", value: ({ input }) => input?.label ?? "" },
+  { header: "Protocolo", value: ({ order }) => order.protocol || "-" },
+  { header: "Origem", value: ({ order }) => order.origin || "-" },
+  { header: "Status", value: ({ order }) => statusLabels[order.status] },
+];
+
+function getOrderExportRows(order: Order, products: ProductRef[]): string[][] {
+  const product = splitProductName(order.product_name, products);
+  const toCells = (input: OrderExportInput | null) =>
+    EXPORT_COLUMNS.map((column) => column.value({ order, product, input }));
+  return [toCells(null), ...getOrderInputs(order).map(toCells)];
 }
 
 type OrdersFilters = {
@@ -287,12 +299,16 @@ export default function OrdersPage() {
   const handleExport = async () => {
     setIsExporting(true);
     try {
-      const allOrders = await fetchAllOrders(filters);
+      // A lista de produtos só ajuda a achar o código quando o nome gravado não o traz; se falhar, segue sem ela.
+      const [allOrders, products] = await Promise.all([
+        fetchAllOrders(filters),
+        listProducts().catch(() => []),
+      ]);
       const timestamp = new Date().toISOString().slice(0, 16).replace("T", "_").replace(":", "-");
       await exportOrdersToXlsx({
         sheetName: "Consultas",
-        columns: [...ORDER_COLUMNS.map((column) => column.header), ...INPUT_EXPORT_HEADERS],
-        rows: allOrders.flatMap(getOrderExportRows),
+        columns: EXPORT_COLUMNS.map((column) => column.header),
+        rows: allOrders.flatMap((order) => getOrderExportRows(order, products)),
         fileName: `consultas_${timestamp}.xlsx`,
       });
     } catch (error) {
@@ -392,8 +408,8 @@ export default function OrdersPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    {ORDER_COLUMNS.map((column) => (
-                      <TableHead key={column.header}>{column.header}</TableHead>
+                    {ORDER_COLUMNS.map((header) => (
+                      <TableHead key={header}>{header}</TableHead>
                     ))}
                     <TableHead className="text-right">Ações</TableHead>
                   </TableRow>

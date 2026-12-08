@@ -7,4 +7,5 @@ export { formatCurrency } from "./formatCurrency";
 export { formatDate } from "./formatDate";
 export { formatPhone } from "./formatPhone";
 export { getCompanyAge } from "./getCompanyAge";
+export { splitProductName, type ProductRef } from "./splitProductName";
 export { validateCNPJ } from "./validateCNPJ";
