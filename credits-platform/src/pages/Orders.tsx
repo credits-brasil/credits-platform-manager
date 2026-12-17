@@ -176,9 +176,9 @@ const EXPORT_COLUMNS: { header: string; value: (row: ExportRowContext) => string
   { header: "Usuário", value: ({ order }) => order.user_name },
   { header: "Data", value: ({ order }) => formatDate(order.createdAt) },
   { header: "Tipo", value: ({ input }) => (input ? "Insumo Opcional" : "Produto") },
-  { header: "Código Produto", value: ({ product }) => product.code || "-" },
+  // Linha "Produto" leva o código do produto; linha "Insumo Opcional", o código do insumo.
+  { header: "Código", value: ({ product, input }) => (input ? input.code : product.code) || "-" },
   { header: "Produto", value: ({ product }) => product.name || "-" },
-  { header: "Código Insumo Opcional", value: ({ input }) => input?.code ?? "" },
   { header: "Insumo Opcional", value: ({ input }) => input?.label ?? "" },
   { header: "Protocolo", value: ({ order }) => order.protocol || "-" },
   { header: "Origem", value: ({ order }) => order.origin || "-" },
